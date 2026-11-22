@@ -5,20 +5,23 @@
  *   SplitTextPanel(状态/逻辑) + SplitInputPanel + SplitOptionsPanel
  *   + SplitActions + SplitOutputPanel
  * - 功能保持不变:拆分 / 去重 / 分组 / 重复统计 / 复制 / 清空 / 导出(xlsx 优先,CSV 兜底)
- * - 不再依赖 element-plus / xlsx / lodash / @vueuse
+ * - 新增数据配置:填充行数 / 填充编码 / 每条值单独行数,支持「导出配置后数据」
+ * - 不再依赖 element-plus / lodash / @vueuse;xlsx 按需动态加载(仅导出时)
  */
 import { ref, computed, onMounted, watch } from 'vue'
 import { setSetting, migrateSetting } from '@/db'
 import { copyText } from '@/utils/clipboard'
+import { $t } from '@/composables/useI18n'
 
 const STORAGE_KEY = 'splitText.inputValue'
 const DRAFT_KEY = 'splitDraft'
 
 const SPLIT_OPTIONS = [
-  { label: '逗号', value: '1', map: ',' },
-  { label: '分号', value: '2', map: ';' },
-  { label: '斜杠', value: '3', map: '/' },
-  { label: '换行', value: '4', map: '\n' },
+  { labelKey: 'splitText.sepComma', value: '1', map: ',' },
+  { labelKey: 'splitText.sepSemicolon', value: '2', map: ';' },
+  { labelKey: 'splitText.sepSlash', value: '3', map: '/' },
+  { labelKey: 'splitText.sepNewline', value: '4', map: '\n' },
+  { labelKey: 'splitText.sepCustom', value: '5', map: null },
 ]
 
 // === 状态 ===
@@ -28,6 +31,12 @@ const customSplit = ref('')
 const groupCount = ref('200')
 const removeDuplicate = ref(false)
 const showRepeatCount = ref(false)
+const customInputEl = ref(null)
+
+// 数据配置:填充行数(全局默认,1-200) / 填充编码(填充行写入值本身) / 每条值单独行数
+const fillLines = ref(1)
+const fillCode = ref(false)
+const configRows = ref([])
 
 // === 派生 ===
 const formatValue = computed(() => {
@@ -41,8 +50,16 @@ const formatValue = computed(() => {
 })
 
 function resolveSeparator() {
+  // 「自定义」分割：直接采用自定义输入（留空兜底逗号，避免空串把内容粘连）
+  if (splitType.value === '5') return customSplit.value || ','
   if (customSplit.value) return customSplit.value
   return SPLIT_OPTIONS.find((s) => s.value === splitType.value)?.map ?? ','
+}
+
+/** 切换分割方式；选中「自定义」时聚焦自定义输入框引导填写 */
+function onSplitTypeChange(v) {
+  splitType.value = v
+  if (v === '5') customInputEl.value?.focus()
 }
 
 function joinGroup(arr) {
@@ -85,10 +102,34 @@ const outputCount = computed(() => {
   return Array.from(new Set(formatValue.value)).length
 })
 
+// 数据配置表的值列表：与主输出口径一致（开启去重则去重）
+const configValues = computed(() =>
+  removeDuplicate.value ? Array.from(new Set(formatValue.value)) : formatValue.value
+)
+
+// 值列表变化时重建配置表，保留已有值此前手动设置的行数
+watch(configValues, (vals) => {
+  const prev = new Map(configRows.value.map((r) => [r.value, r.line]))
+  configRows.value = vals.map((v) => ({ value: v, line: prev.get(v) ?? fillLines.value }))
+})
+
+// 填充行数变化 → 同步作用于配置表每一行（对齐参考实现）
+watch(fillLines, (v) => {
+  const n = Math.min(200, Math.max(1, Math.floor(Number(v) || 1)))
+  configRows.value.forEach((r) => {
+    r.line = n
+  })
+})
+
+/** 单行行数钳位（0-200），导出前兜底 */
+function clampLine(v) {
+  return Math.min(200, Math.max(0, Math.floor(Number(v) || 0)))
+}
+
 // === 操作 ===
 async function handleCopy() {
   const ok = await copyText(outValue.value)
-  notify(ok ? 'success' : 'error', ok ? '复制成功' : '复制失败,请手动复制')
+  notify(ok ? 'success' : 'error', ok ? $t('splitText.copyOk') : $t('splitText.copyFail'))
 }
 
 function handleClear() {
@@ -101,39 +142,63 @@ function handleClear() {
   }
 }
 
-function handleExport() {
-  const sep = resolveSeparator()
-  const size = Number(groupCount.value)
-  const groups = size > 0 ? chunkArray(formatValue.value, size) : [formatValue.value]
-  const rows = groups.map((g, i) => ({
-    序号: i + 1,
-    编号: g.join(sep),
-  }))
-
-  // 优先用全局 XLSX(若已通过 <script> 引入);否则降级为 CSV 下载
-  const XLSX = typeof window !== 'undefined' ? window.XLSX : null
+/**
+ * 统一导出：aoa 行数组 → xlsx（动态 import，仅点击导出时加载）→ 失败降级 CSV
+ */
+async function downloadSheet(wsData, filename, sheetName = 'Sheet1', cols = null) {
+  let XLSX = null
+  try {
+    XLSX = await import('xlsx')
+  } catch {
+    /* 降级 CSV */
+  }
   if (XLSX?.utils) {
-    const ws = XLSX.utils.json_to_sheet(rows)
-    ws['!cols'] = [{ wpx: 100 }, { wpx: 1000 }]
+    const ws = XLSX.utils.aoa_to_sheet(wsData)
+    if (cols) ws['!cols'] = cols
     const wb = XLSX.utils.book_new()
-    XLSX.utils.book_append_sheet(wb, ws, 'Sheet1')
-    XLSX.writeFile(wb, `split-${Date.now()}.xlsx`)
+    XLSX.utils.book_append_sheet(wb, ws, sheetName)
+    XLSX.writeFile(wb, `${filename}.xlsx`)
     return
   }
 
   // CSV 兜底
-  const csv = ['序号,编号']
-    .concat(rows.map((r) => `${r.序号},"${String(r.编号).replace(/"/g, '""')}"`))
+  const csv = wsData
+    .map((row) => row.map((cell) => `"${String(cell ?? '').replace(/"/g, '""')}"`).join(','))
     .join('\n')
   const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' })
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
-  a.download = `split-${Date.now()}.csv`
+  a.download = `${filename}.csv`
   document.body.appendChild(a)
   a.click()
   document.body.removeChild(a)
   URL.revokeObjectURL(url)
+}
+
+function handleExport() {
+  const sep = resolveSeparator()
+  const size = Number(groupCount.value)
+  const groups = size > 0 ? chunkArray(formatValue.value, size) : [formatValue.value]
+  const rows = [[$t('splitText.colIndex'), $t('splitText.colValue')]].concat(
+    groups.map((g, i) => [i + 1, g.join(sep)])
+  )
+  downloadSheet(rows, `split-${Date.now()}`, 'Sheet1', [{ wpx: 100 }, { wpx: 1000 }])
+}
+
+/**
+ * 导出配置后数据：每条值一行，随后按该值的「行数」追加填充行
+ * （填充编码开启时填充行写入值本身，否则留空；第二列固定「填充的值」标记）
+ */
+function handleExportConfig() {
+  const wsData = [[$t('splitText.thValue'), '']]
+  configRows.value.forEach((row) => {
+    wsData.push([row.value])
+    for (let i = 0; i < clampLine(row.line); i++) {
+      wsData.push([fillCode.value ? row.value : '', $t('splitText.fillMarker')])
+    }
+  })
+  downloadSheet(wsData, `split-config-${Date.now()}`, $t('splitText.sheetConfig'))
 }
 
 /**
@@ -169,7 +234,7 @@ watch(inputValue, (v) => {
     <div class="split-panel">
       <!-- 输入 -->
       <section class="panel-section">
-        <h4 class="section-title">输入值</h4>
+        <h4 class="section-title">{{ $t('splitText.input') }}</h4>
         <div class="split-input">
           <textarea
             v-model="inputValue"
@@ -183,59 +248,57 @@ watch(inputValue, (v) => {
       <!-- 选项 -->
       <section class="panel-section">
         <div class="split-options">
-          <!-- 分隔方式 -->
+          <!-- 分隔方式：方式单选 + 自定义分隔符同行 -->
           <div class="opt-row">
-            <label class="opt-label">输出分割方式</label>
-            <div class="radio-group">
-              <label
-                v-for="item in SPLIT_OPTIONS"
-                :key="item.value"
-                :class="['radio-opt', { active: splitType === item.value }]"
-              >
-                <input
-                  type="radio"
-                  :value="item.value"
-                  :checked="splitType === item.value"
-                  @change="splitType = item.value"
-                />
-                <span>{{ item.label }}</span>
+            <label class="opt-label">{{ $t('splitText.splitMethod') }}</label>
+            <div class="sep-row">
+              <div class="radio-group">
+                <label
+                  v-for="item in SPLIT_OPTIONS"
+                  :key="item.value"
+                  :class="['radio-opt', { active: splitType === item.value }]"
+                >
+                  <input
+                    type="radio"
+                    :value="item.value"
+                    :checked="splitType === item.value"
+                    @change="onSplitTypeChange(item.value)"
+                  />
+                <span>{{ $t(item.labelKey) }}</span>
               </label>
+            </div>
+              <input
+                ref="customInputEl"
+                v-model="customSplit"
+                class="text-input sep-input"
+                :placeholder="$t('splitText.customPlaceholder')"
+              />
             </div>
           </div>
 
-          <!-- 各项配置 -->
+          <!-- 其余配置 -->
           <div class="opt-grid">
             <div class="opt-cell">
-              <label class="opt-label">自定义分割</label>
-              <input
-                v-model="customSplit"
-                class="text-input"
-                placeholder="留空则采用上方分割方式"
-              />
-              <p class="opt-hint">如果有内容,优先采用自定义分隔符</p>
-            </div>
-
-            <div class="opt-cell">
-              <label class="opt-label">分组数量</label>
+              <label class="opt-label">{{ $t('splitText.groupCount') }}</label>
               <input
                 v-model="groupCount"
                 class="text-input"
-                placeholder="不分组"
+                :placeholder="$t('splitText.groupCountPlaceholder')"
               />
-              <p class="opt-hint">每多少项用分隔线断开(导出时同时分组)</p>
+              <p class="opt-hint">{{ $t('splitText.groupCountHint') }}</p>
             </div>
 
             <div class="opt-cell opt-cell-check">
               <label class="checkbox-opt">
                 <input v-model="removeDuplicate" type="checkbox" />
-                <span>去重</span>
+                <span>{{ $t('splitText.dedupe') }}</span>
               </label>
             </div>
 
             <div class="opt-cell opt-cell-check">
               <label class="checkbox-opt">
                 <input v-model="showRepeatCount" type="checkbox" />
-                <span>显示重复项</span>
+                <span>{{ $t('splitText.showRepeats') }}</span>
               </label>
             </div>
           </div>
@@ -244,7 +307,7 @@ watch(inputValue, (v) => {
 
       <!-- 操作 -->
       <section class="panel-section">
-        <h4 class="section-title">操作</h4>
+        <h4 class="section-title">{{ $t('splitText.actions') }}</h4>
         <div class="split-actions">
           <button
             type="button"
@@ -252,35 +315,43 @@ watch(inputValue, (v) => {
             :disabled="!formatValue.length"
             @click="handleExport"
           >
-            生成文件
+            {{ $t('splitText.export') }}
           </button>
           <button
             type="button"
-            class="act-btn warning"
-            :disabled="!inputValue"
-            @click="handleClear"
+            class="act-btn success"
+            :disabled="!configRows.length"
+            @click="handleExportConfig"
           >
-            清空输入值
+            {{ $t('splitText.exportConfig') }}
           </button>
           <button
             type="button"
-            class="act-btn danger"
+            class="act-btn ghost"
             :disabled="!outValue"
             @click="handleCopy"
           >
-            复制
+            {{ $t('splitText.copy') }}
+          </button>
+          <button
+            type="button"
+            class="act-btn ghost"
+            :disabled="!inputValue"
+            @click="handleClear"
+          >
+            {{ $t('splitText.clear') }}
           </button>
         </div>
       </section>
 
       <!-- 输出 -->
       <section class="panel-section">
-        <h4 class="section-title">输出值</h4>
+        <h4 class="section-title">{{ $t('splitText.output') }}</h4>
         <div class="split-output">
           <!-- 顶部统计 -->
           <div class="stats">
-            <span>输入条数: {{ formatValue.length }}</span>
-            <span>输出条数: {{ outputCount }}</span>
+            <span>{{ $t('splitText.inputCount', { n: formatValue.length }) }}</span>
+            <span>{{ $t('splitText.outputCount', { n: outputCount }) }}</span>
           </div>
 
           <!-- 输出区 -->
@@ -292,7 +363,7 @@ watch(inputValue, (v) => {
               readonly
             />
             <template v-if="showRepeatCount">
-              <div class="repeat-label">值 / 出现次数</div>
+              <div class="repeat-label">{{ $t('splitText.valueAndCount') }}</div>
               <textarea
                 class="out-textarea"
                 :rows="14"
@@ -301,6 +372,60 @@ watch(inputValue, (v) => {
               />
             </template>
           </div>
+        </div>
+      </section>
+
+      <!-- 数据配置：填充行数 / 填充编码 / 每条值单独行数（供「导出配置后数据」使用） -->
+      <section class="panel-section">
+        <h4 class="section-title">{{ $t('splitText.dataConfig') }}</h4>
+        <div class="config-bar">
+          <div class="config-field">
+            <label class="opt-label">{{ $t('splitText.fillLines') }}</label>
+            <input
+              v-model.number="fillLines"
+              class="text-input num-input"
+              type="number"
+              min="1"
+              max="200"
+            />
+            <p class="opt-hint">{{ $t('splitText.fillLinesHint') }}</p>
+          </div>
+          <div class="config-field config-field-check">
+            <label class="opt-label">{{ $t('splitText.fillCode') }}</label>
+            <label class="checkbox-opt">
+              <input v-model="fillCode" type="checkbox" />
+              <span>{{ $t('splitText.fillCodeLabel') }}</span>
+            </label>
+            <p class="opt-hint">{{ $t('splitText.fillCodeHint') }}</p>
+          </div>
+        </div>
+
+        <div class="config-table-wrap">
+          <table class="config-table">
+            <thead>
+              <tr>
+                <th>{{ $t('splitText.thValue') }}</th>
+                <th class="col-line">{{ $t('splitText.thLines') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="(row, idx) in configRows" :key="idx">
+                <td class="cfg-value" :title="row.value">{{ row.value }}</td>
+                <td class="col-line">
+                  <input
+                    v-model.number="row.line"
+                    class="line-input"
+                    type="number"
+                    min="0"
+                    max="200"
+                  />
+                </td>
+              </tr>
+              <tr v-if="!configRows.length">
+                <td colspan="2" class="cfg-empty">{{ $t('splitText.emptyHint') }}</td>
+              </tr>
+            </tbody>
+          </table>
         </div>
       </section>
     </div>
@@ -389,6 +514,21 @@ watch(inputValue, (v) => {
   gap: 8px;
 }
 
+/* 分割方式行：radio 组 + 自定义分隔符输入同行 */
+.sep-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.sep-input {
+  flex: 1;
+  min-width: 170px;
+  /* 高度对齐 radio 圆片 */
+  padding: 7px 12px;
+}
+
 .radio-opt {
   display: inline-flex;
   align-items: center;
@@ -418,14 +558,15 @@ watch(inputValue, (v) => {
 
 .opt-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   gap: 12px;
 }
 
 .opt-cell-check {
   display: flex;
   align-items: center;
-  padding-top: 18px;
+  /* 网格行内垂直居中，与左侧输入框观感对齐 */
+  align-self: center;
 }
 
 .text-input {
@@ -503,12 +644,19 @@ watch(inputValue, (v) => {
     );
   }
 
-  &.warning {
-    .act-variant(#f59e0b, rgba(245, 158, 11, 0.35));
+  &.success {
+    .act-variant(#22c55e, rgba(34, 197, 94, 0.35));
   }
 
-  &.danger {
-    .act-variant(@danger, fade(@danger, 35%));
+  /* 次要操作：中性底色，避免多枚实色按钮并排过吵 */
+  &.ghost {
+    background: @icon-bg;
+    color: @text-soft;
+
+    &:hover:not(:disabled) {
+      transform: translateY(-1px);
+      background: @icon-bg-hover;
+    }
   }
 }
 
@@ -562,6 +710,116 @@ watch(inputValue, (v) => {
 
   [data-theme='dark'] & {
     background: rgba(255, 255, 255, 0.07);
+  }
+}
+
+/* ---- 数据配置 ---- */
+.config-bar {
+  display: flex;
+  align-items: flex-start;
+  gap: 28px;
+  flex-wrap: wrap;
+}
+
+.config-field {
+  min-width: 170px;
+}
+
+.num-input {
+  width: 140px;
+}
+
+/* 行数数字输入：复用文本输入的观感，尺寸收窄 */
+.line-input {
+  width: 90px;
+  border: 1px solid color-mix(in srgb, @accent 0.18%, transparent);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.6);
+  color: @text;
+  padding: 5px 8px;
+  font-size: 12px;
+  outline: none;
+  transition: border-color 0.15s ease;
+
+  &:focus {
+    border-color: @accent;
+  }
+
+  [data-theme='dark'] & {
+    background: rgba(255, 255, 255, 0.07);
+  }
+}
+
+.config-table-wrap {
+  max-height: 260px;
+  overflow: auto;
+  border: 1px solid color-mix(in srgb, @accent 0.18%, transparent);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.6);
+  .thin-scrollbar();
+
+  [data-theme='dark'] & {
+    background: rgba(255, 255, 255, 0.07);
+  }
+}
+
+.config-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+
+  th,
+  td {
+    padding: 7px 12px;
+    text-align: left;
+    border-bottom: 1px solid color-mix(in srgb, @text 12%, transparent);
+  }
+
+  /* 表头吸顶：毛玻璃垫底防透字；collapse 边框随 sticky 丢失，内阴影补下边（同周报表） */
+  thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: @icon-bg;
+    backdrop-filter: blur(8px);
+    font-size: 12px;
+    font-weight: 600;
+    color: @text-soft;
+    box-shadow: inset 0 -1px 0 color-mix(in srgb, @text 16%, transparent);
+  }
+
+  .col-line {
+    width: 110px;
+  }
+
+  /* 值列占满剩余宽度，超长省略 */
+  .cfg-value {
+    max-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .cfg-empty {
+    text-align: center;
+    color: @text-soft;
+    font-size: 12px;
+    padding: 18px 12px;
+  }
+}
+
+/* ---- 窄屏适配 ---- */
+@media (max-width: 640px) {
+  .sep-input {
+    flex-basis: 100%;
+  }
+
+  .opt-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .config-bar {
+    gap: 16px;
   }
 }
 </style>
