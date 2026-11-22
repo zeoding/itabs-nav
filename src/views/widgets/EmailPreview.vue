@@ -22,6 +22,7 @@ import { ref, onMounted, onBeforeUnmount, computed } from 'vue'
 import { getSetting, setSetting } from '@/db'
 import { copyText } from '@/utils/clipboard'
 import { pad2 } from '@/utils/datetime'
+import { $t } from '@/composables/useI18n'
 import {
   RiMailLine,
   RiLoader4Line,
@@ -120,7 +121,7 @@ async function loadOrCreateAccount() {
     account.value = cached
     if (!isTokenValid(cached)) {
       try { await refreshToken() }
-      catch (e) { error.value = 'token 刷新失败：' + e.message }
+      catch (e) { error.value = $t('email.tokenRefreshFail', { msg: e.message }) }
     }
   } else {
     await createAccount()
@@ -145,9 +146,9 @@ async function fetchMessages() {
     if (String(e.message).includes('HTTP 401')) {
       // token 失效，尝试刷新一次
       try { await refreshToken(); return fetchMessages() }
-      catch { error.value = '登录已过期，请点击刷新按钮重试' }
+      catch { error.value = $t('email.tokenExpired') }
     } else {
-      error.value = '获取邮件失败：' + e.message
+      error.value = $t('email.fetchFail', { msg: e.message })
     }
   } finally {
     polling.value = false
@@ -168,7 +169,7 @@ async function loadOpenMessage(msg) {
     const detail = await api(`/messages/${msg.id}`)
     openMessage.value = detail
   } catch (e) {
-    error.value = '读取邮件失败：' + e.message
+    error.value = $t('email.readFail', { msg: e.message })
   } finally {
     openMessageLoading.value = false
   }
@@ -213,11 +214,11 @@ const hasText = computed(() => !!openMessage.value?.text && openMessage.value.te
  *  - 没 name 时退到 address
  */
 function formatFrom(from) {
-  if (!from) return '(未知发件人)'
+  if (!from) return $t('email.unknownSender')
   if (from.name && from.address && from.name !== from.address) {
     return `${from.name} <${from.address}>`
   }
-  return from.name || from.address || '(未知发件人)'
+  return from.name || from.address || $t('email.unknownSender')
 }
 
 /** DuckMail 字段为 createdAt，duckmail.sbs 字段为 receivedAt；兼容两种 */
@@ -236,9 +237,9 @@ function formatDate(msg) {
   const startOfDay = (date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()
   const diffDays = Math.floor((startOfDay(now) - startOfDay(d)) / 86_400_000)
 
-  if (diffDays <= 0) return `今天 ${hh}`
-  if (diffDays === 1) return `昨天 ${hh}`
-  if (diffDays < 7) return `${diffDays}天前`
+  if (diffDays <= 0) return $t('email.today', { t: hh })
+  if (diffDays === 1) return $t('email.yesterday', { t: hh })
+  if (diffDays < 7) return $t('email.daysAgo', { n: diffDays })
   return md
 }
 
@@ -275,13 +276,13 @@ onBeforeUnmount(stopPolling)
     <!-- 顶部：邮箱地址 + 操作 -->
     <div class="email-header glass">
       <div class="addr-block">
-        <div class="addr-label">临时邮箱</div>
+        <div class="addr-label">{{ $t('email.title') }}</div>
         <div v-if="account" class="addr-value" :title="account.address">
           {{ account.address }}
         </div>
         <div v-else class="addr-placeholder">
           <RiLoader4Line size="14" class="spin" aria-hidden="true" />
-          {{ loading ? '创建中...' : '加载中...' }}
+          {{ loading ? $t('email.creating') : $t('common.loading') }}
         </div>
       </div>
       <div class="addr-actions">
@@ -289,8 +290,8 @@ onBeforeUnmount(stopPolling)
           class="icon-btn"
           :class="{ active: copied }"
           :disabled="!account"
-          v-tip="copied ? '已复制' : '复制地址'"
-          :aria-label="copied ? '已复制' : '复制地址'"
+          v-tip="copied ? $t('email.copied') : $t('email.copyAddress')"
+          :aria-label="copied ? $t('email.copied') : $t('email.copyAddress')"
           @click="copyAddress"
         >
           <RiCheckLine v-if="copied" size="16" aria-hidden="true" />
@@ -299,8 +300,8 @@ onBeforeUnmount(stopPolling)
         <button
           class="icon-btn"
           :disabled="!account || polling"
-          v-tip="'刷新'"
-          :aria-label="'刷新'"
+          v-tip="$t('email.refresh')"
+          :aria-label="$t('email.refresh')"
           @click="fetchMessages"
         >
           <RiRefreshLine :class="{ spin: polling }" size="16" aria-hidden="true" />
@@ -308,8 +309,8 @@ onBeforeUnmount(stopPolling)
         <button
           class="icon-btn danger"
           :disabled="!account"
-          v-tip="'换新邮箱'"
-          :aria-label="'换新邮箱'"
+          v-tip="$t('email.newAddress')"
+          :aria-label="$t('email.newAddress')"
           @click="resetAccount"
         >
           <RiDeleteBinLine size="16" aria-hidden="true" />
@@ -323,11 +324,11 @@ onBeforeUnmount(stopPolling)
     <!-- 收件箱 -->
     <div v-if="loading && messages.length === 0" class="status initializing" role="status">
       <RiLoader4Line size="36" class="spin loading-icon" aria-hidden="true" />
-      <span>正在初始化邮箱...</span>
+      <span>{{ $t('email.initializing') }}</span>
     </div>
     <div v-else-if="messages.length === 0" class="status muted empty-inbox">
       <RiMailLine class="empty-icon" size="36" aria-hidden="true" />
-      <span>暂无邮件，等待接收中...</span>
+      <span>{{ $t('email.waiting') }}</span>
     </div>
     <div v-else class="msg-list">
       <button
@@ -338,14 +339,14 @@ onBeforeUnmount(stopPolling)
         @click="loadOpenMessage(msg)"
       >
         <div class="msg-row1">
-          <span v-if="msg.seen === false" class="msg-unread-dot" aria-label="未读" />
+          <span v-if="msg.seen === false" class="msg-unread-dot" :aria-label="$t('email.unread')" />
           <span class="msg-from" v-tip="msg.from?.address" :title="msg.from?.address">{{ formatFrom(msg.from) }}</span>
           <span class="msg-time">{{ formatDate(msg) }}</span>
           <span class="msg-arrow" aria-hidden="true">
             <RiArrowDownSLine size="14" />
           </span>
         </div>
-        <div class="msg-subject">{{ msg.subject || '(无主题)' }}</div>
+        <div class="msg-subject">{{ msg.subject || $t('email.noSubject') }}</div>
         <div v-if="openMessageId === msg.id" class="msg-detail" @click.stop>
           <div v-if="openMessageLoading" class="detail-loading">
             <RiLoader4Line size="20" class="spin" aria-hidden="true" />
@@ -360,7 +361,7 @@ onBeforeUnmount(stopPolling)
               ></iframe>
             </div>
             <pre v-else-if="hasText" class="detail-text">{{ openMessage.text }}</pre>
-            <div v-else class="detail-empty">(邮件无内容)</div>
+            <div v-else class="detail-empty">{{ $t('email.emptyBody') }}</div>
           </template>
         </div>
       </button>

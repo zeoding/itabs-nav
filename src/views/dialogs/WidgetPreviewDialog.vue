@@ -56,10 +56,10 @@ const emit = defineEmits(['update:open', 'update:minimized'])
 /** 实际可见：打开、有 widget 且未最小化（合并后交给 BaseDialog 控制显隐/ESC/全屏） */
 const visible = computed(() => props.open && !!props.widget && !props.minimized)
 
-/* 内置工具 widget 元数据统一取自 @/config/tools */
+/* 内置工具 widget 元数据统一取自 @/config/tools（titleKey/descKey 经 i18n 实时翻译） */
 const tool = computed(() => (props.widget ? TOOLS_BY_KIND[props.widget.key] : null))
-const widgetTitle = computed(() => tool.value?.name || '')
-const widgetDesc = computed(() => tool.value?.desc || '')
+const widgetTitle = computed(() => (tool.value ? $t(tool.value.titleKey) : ''))
+const widgetDesc = computed(() => (tool.value ? $t(tool.value.descKey) : ''))
 const widgetCategory = computed(() => tool.value?.categoryKey || '')
 const widgetKey = computed(() => props.widget?.key || '')
 

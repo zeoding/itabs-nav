@@ -7,7 +7,10 @@
  *
  * 注意：RSA-OAEP 单次可加密的明文长度受限（模长 - 2*摘要长 - 2）
  *   2048 位 + SHA-256 → 最大 190 字节。超长会抛错，由调用方提示。
+ * 错误文案经 i18n（$t）实时翻译。
  */
+
+import { $t } from '@/composables/useI18n'
 
 const RSA_OAEP = { name: 'RSA-OAEP', hash: 'SHA-256' }
 const RSA_SIGN = { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }
@@ -19,7 +22,7 @@ function pemToBuffer(pem) {
     .replace(/-----BEGIN [^-]+-----/g, '')
     .replace(/-----END [^-]+-----/g, '')
     .replace(/\s+/g, '')
-  if (!body) throw new Error('PEM 内容为空')
+  if (!body) throw new Error($t('encodeDecode.errors.pemEmpty'))
   const bin = atob(body)
   return Uint8Array.from(bin, (c) => c.charCodeAt(0)).buffer
 }
@@ -57,7 +60,7 @@ export function isCryptoAvailable() {
 
 function assertCrypto() {
   if (!isCryptoAvailable()) {
-    throw new Error('当前环境不支持 Web Crypto（需 HTTPS 或 localhost）')
+    throw new Error($t('encodeDecode.errors.noWebCrypto'))
   }
 }
 
@@ -94,7 +97,7 @@ export async function generateKeyPair(bits = 2048) {
 
 export async function encrypt(text, publicKeyPem) {
   assertCrypto()
-  if (!String(publicKeyPem).includes('BEGIN')) throw new Error('请填写 PEM 格式的公钥')
+  if (!String(publicKeyPem).includes('BEGIN')) throw new Error($t('encodeDecode.errors.pemPublicKeyRequired'))
   const key = await crypto.subtle.importKey(
     'spki',
     pemToBuffer(publicKeyPem),
@@ -108,13 +111,13 @@ export async function encrypt(text, publicKeyPem) {
     return bytesToB64(new Uint8Array(buf))
   } catch {
     // 长度超限是 RSA-OAEP 最常见的报错
-    throw new Error('明文过长，RSA 单次加密上限约 190 字节（2048 位密钥）')
+    throw new Error($t('encodeDecode.errors.rsaPlainTooLong'))
   }
 }
 
 export async function decrypt(b64, privateKeyPem) {
   assertCrypto()
-  if (!String(privateKeyPem).includes('BEGIN')) throw new Error('请填写 PEM 格式的私钥')
+  if (!String(privateKeyPem).includes('BEGIN')) throw new Error($t('encodeDecode.errors.pemPrivateKeyRequired'))
   const key = await crypto.subtle.importKey(
     'pkcs8',
     pemToBuffer(privateKeyPem),
@@ -126,7 +129,7 @@ export async function decrypt(b64, privateKeyPem) {
     const buf = await crypto.subtle.decrypt(RSA_OAEP, key, b64ToBytes(b64))
     return new TextDecoder().decode(buf)
   } catch {
-    throw new Error('解密失败：私钥不匹配或密文已损坏')
+    throw new Error($t('encodeDecode.errors.rsaDecryptFail'))
   }
 }
 
@@ -134,7 +137,7 @@ export async function decrypt(b64, privateKeyPem) {
 
 export async function sign(text, privateKeyPem) {
   assertCrypto()
-  if (!String(privateKeyPem).includes('BEGIN')) throw new Error('请填写 PEM 格式的私钥')
+  if (!String(privateKeyPem).includes('BEGIN')) throw new Error($t('encodeDecode.errors.pemPrivateKeyRequired'))
   const key = await crypto.subtle.importKey(
     'pkcs8',
     pemToBuffer(privateKeyPem),
@@ -148,7 +151,7 @@ export async function sign(text, privateKeyPem) {
 
 export async function verify(text, signatureB64, publicKeyPem) {
   assertCrypto()
-  if (!String(publicKeyPem).includes('BEGIN')) throw new Error('请填写 PEM 格式的公钥')
+  if (!String(publicKeyPem).includes('BEGIN')) throw new Error($t('encodeDecode.errors.pemPublicKeyRequired'))
   const key = await crypto.subtle.importKey(
     'spki',
     pemToBuffer(publicKeyPem),

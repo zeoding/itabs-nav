@@ -82,12 +82,14 @@ const WIDGETS = TOOLS.map((t) => ({
   kind: t.kind,
 }))
 
-/** widget 展示文案：统一取自 @/config/tools */
+/** widget 展示文案：统一取自 @/config/tools（经 i18n key 实时翻译） */
 function wTitle(w) {
-  return TOOLS_BY_KIND[w.key]?.name || ''
+  const tool = TOOLS_BY_KIND[w.key]
+  return tool ? $t(tool.titleKey) : ''
 }
 function wDesc(w) {
-  return TOOLS_BY_KIND[w.key]?.desc || ''
+  const tool = TOOLS_BY_KIND[w.key]
+  return tool ? $t(tool.descKey) : ''
 }
 
 /* 当前 WIDGETS 仅含内置工具类,直接透传,无需搜索/分类过滤 */

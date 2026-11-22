@@ -188,7 +188,8 @@ function infoSkeleton(t) {
   return {
     date: t,
     dateStr: formatDate(t),
-    weekDay: ['日', '一', '二', '三', '四', '五', '六'][t.getDay()],
+    // clock.weekDays 为「周日起始」顺序（zh: 日一二…/en: Sun Mon…），zh 的 detailDate 格式为「周{w}」
+    weekDay: $t('clock.weekDays')[t.getDay()],
     festivals: [],
     zodiac: getZodiac(t),
     lunar: { yearInGanZhi: '', shengXiao: '', monthInChinese: '', dayInChinese: '', fullText: '' },

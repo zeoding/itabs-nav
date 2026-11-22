@@ -63,7 +63,7 @@ const PADDINGS = {
 
 /** 同步实现的对称加密：Cipher 取自 CryptoJS */
 function symEncrypt(Cipher, text, { key, iv, mode, padding }) {
-  if (!key) throw new Error('请填写密钥')
+  if (!key) throw new Error($t('encodeDecode.errors.keyRequired'))
   const opt = { mode: MODES[mode] || MODES.CBC, padding: PADDINGS[padding] || PADDINGS.Pkcs7 }
   // ECB 不使用 IV，传入反而会报错
   if (opt.mode !== MODES.ECB && iv) opt.iv = CryptoJS.enc.Utf8.parse(iv)
@@ -73,12 +73,12 @@ function symEncrypt(Cipher, text, { key, iv, mode, padding }) {
 }
 
 function symDecrypt(Cipher, text, { key, iv, mode, padding }) {
-  if (!key) throw new Error('请填写密钥')
+  if (!key) throw new Error($t('encodeDecode.errors.keyRequired'))
   const opt = { mode: MODES[mode] || MODES.CBC, padding: PADDINGS[padding] || PADDINGS.Pkcs7 }
   if (opt.mode !== MODES.ECB && iv) opt.iv = CryptoJS.enc.Utf8.parse(iv)
   const out = Cipher.decrypt(String(text).trim(), CryptoJS.enc.Utf8.parse(key), opt)
   const text2 = out.toString(CryptoJS.enc.Utf8)
-  if (!text2) throw new Error('解密失败：密钥/IV/模式不匹配')
+  if (!text2) throw new Error($t('encodeDecode.errors.symDecryptFail'))
   return text2
 }
 

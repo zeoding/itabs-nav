@@ -7,7 +7,9 @@
  *   不污染首屏包体积。
  *
  * 约定：所有 decode 类函数在输入非法时抛 Error，由调用方捕获并展示提示。
+ * 错误文案经 i18n（$t）实时翻译；本模块随「编码解码」组件懒加载。
  */
+import { $t } from '@/composables/useI18n'
 
 /* ------------------------------------------------------------------ *
  * Base64
@@ -43,9 +45,9 @@ export function base64Decode(str) {
   let s = String(str).trim().replace(/-/g, '+').replace(/_/g, '/').replace(/\s+/g, '')
   if (!s) return ''
   const pad = s.length % 4
-  if (pad === 1) throw new Error('Base64 长度非法')
+  if (pad === 1) throw new Error($t('encodeDecode.errors.base64InvalidLen'))
   if (pad) s += '='.repeat(4 - pad)
-  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(s)) throw new Error('包含非 Base64 字符')
+  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(s)) throw new Error($t('encodeDecode.errors.base64InvalidChar'))
   return fromBytes(Uint8Array.from(atob(s), (c) => c.charCodeAt(0)))
 }
 
@@ -101,7 +103,7 @@ export function base58Decode(str) {
   for (let i = zeros; i < s.length; i++) {
     const ch = s[i]
     const val = B58_MAP[ch]
-    if (val === undefined) throw new Error(`包含非 Base58 字符「${ch}」`)
+    if (val === undefined) throw new Error($t('encodeDecode.errors.base58InvalidChar', { ch }))
     let carry = val
     for (let j = 0; j < bytes.length; j++) {
       carry += bytes[j] * 58
@@ -133,7 +135,7 @@ export function urlDecode(str) {
   try {
     return decodeURIComponent(String(str).replace(/\+/g, ' '))
   } catch {
-    throw new Error('URL 转义序列非法')
+    throw new Error($t('encodeDecode.errors.urlInvalidEscape'))
   }
 }
 
@@ -209,8 +211,8 @@ export function hexEncode(str, upper = false) {
 export function hexDecode(str) {
   const s = String(str).replace(/[\s,]/g, '').replace(/^0x/i, '')
   if (!s) return ''
-  if (s.length % 2) throw new Error('Hex 长度必须为偶数')
-  if (!/^[0-9a-fA-F]+$/.test(s)) throw new Error('包含非 Hex 字符')
+  if (s.length % 2) throw new Error($t('encodeDecode.errors.hexEvenLen'))
+  if (!/^[0-9a-fA-F]+$/.test(s)) throw new Error($t('encodeDecode.errors.hexInvalidChar'))
   const bytes = new Uint8Array(s.length / 2)
   for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(s.substr(i * 2, 2), 16)
   return fromBytes(bytes)
@@ -223,7 +225,7 @@ export function binaryEncode(str, sep = ' ') {
 export function binaryDecode(str) {
   const s = String(str).replace(/[^01]/g, '')
   if (!s) return ''
-  if (s.length % 8) throw new Error('二进制位数必须是 8 的倍数')
+  if (s.length % 8) throw new Error($t('encodeDecode.errors.binMultiple8'))
   const bytes = new Uint8Array(s.length / 8)
   for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(s.substr(i * 8, 8), 2)
   return fromBytes(bytes)
@@ -235,7 +237,7 @@ export function binaryDecode(str) {
 
 export function jwtDecode(token) {
   const parts = String(token).trim().split('.')
-  if (parts.length < 2) throw new Error('JWT 至少需要两段（header.payload）')
+  if (parts.length < 2) throw new Error($t('encodeDecode.errors.jwtStructure'))
   const decodePart = (p) => {
     const json = base64Decode(p.replace(/-/g, '+').replace(/_/g, '/'))
     return JSON.parse(json)
@@ -284,7 +286,7 @@ export function atbash(text) {
 /** 维吉尼亚密码 */
 export function vigenere(text, key, decode = false) {
   const k = String(key || '').replace(/[^a-zA-Z]/g, '')
-  if (!k) throw new Error('维吉尼亚密码需要字母密钥')
+  if (!k) throw new Error($t('encodeDecode.errors.vigenereNeedKey'))
   let ki = 0
   return String(text).replace(/[a-zA-Z]/g, (ch) => {
     const base = ch <= 'Z' ? A_CODE : a_CODE

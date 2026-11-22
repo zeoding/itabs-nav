@@ -2,6 +2,7 @@ import { ref } from 'vue'
 import { defineStore } from 'pinia'
 import * as db from '@/db'
 import { TOOLS_BY_KIND, SEED_TOOL_KINDS, toolActionUrl } from '@/config/tools'
+import { $t } from '@/composables/useI18n'
 
 /**
  * 站点列表 Store（原 useSites 迁移至 Pinia）
@@ -26,7 +27,8 @@ export const useSitesStore = defineStore('sites', () => {
       { name: '百度', url: 'https://www.baidu.com', icon: 'thesvg:baidu' },
       ...SEED_TOOL_KINDS.map((kind) => {
         const tool = TOOLS_BY_KIND[kind]
-        return { name: tool.name, url: toolActionUrl(kind), icon: tool.icon, kind }
+        // 名称按当前语言快照落库；SiteCard 对工具卡会实时走 titleKey 翻译
+        return { name: $t(tool.titleKey), url: toolActionUrl(kind), icon: tool.icon, kind }
       }),
     ]
     for (const site of seedSites) {
@@ -47,7 +49,7 @@ export const useSitesStore = defineStore('sites', () => {
     if (!all.some((s) => s.kind === 'wallpaper')) {
       const wallpaper = TOOLS_BY_KIND.wallpaper
       await db.addSite({
-        name: wallpaper.name,
+        name: $t(wallpaper.titleKey),
         url: toolActionUrl('wallpaper'),
         icon: wallpaper.icon,
         panel: 'home',

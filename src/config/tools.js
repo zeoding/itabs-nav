@@ -12,10 +12,9 @@
  *
  * 字段约定：
  *   - kind        工具类型，同时是站点 url 的 action 后缀（action:<kind>）
- *   - name        展示名（中文兜底，卡片/种子数据用）
  *   - icon        emoji 图标
- *   - desc        一句话描述
- *   - titleKey    任务栏/预览标题的 i18n key
+ *   - titleKey    展示名（卡片/任务栏/预览标题）的 i18n key
+ *   - descKey     一句话描述的 i18n key
  *   - categoryKey 分类标签的 i18n key
  *   - category    逻辑分类（当前恒为 'tool'，供 widget 对象透传）
  */
@@ -31,73 +30,65 @@ export function toolActionUrl(kind) {
 export const TOOLS = [
   {
     kind: 'split-text',
-    name: '文本分割',
     icon: '✂️',
-    desc: '按分隔符拆分 / 去重 / 分组 / 导出 xlsx',
     titleKey: 'widgets.splitText',
+    descKey: 'widgets.descs.splitText',
     categoryKey: 'siteEditor.widgetCats.tool',
     category: 'tool',
   },
   {
     kind: 'free-email',
-    name: '免费邮箱',
     icon: '📫',
-    desc: '基于 duckmail.sbs 的临时邮箱，接收验证码/通知',
     titleKey: 'widgets.freeEmail',
+    descKey: 'widgets.descs.freeEmail',
     categoryKey: 'siteEditor.widgetCats.tool',
     category: 'tool',
   },
   {
     kind: 'wallpaper',
-    name: '壁纸库',
     icon: '🖼️',
-    desc: 'Wallhaven 精选壁纸：搜索 / 预览 / 一键设为桌面壁纸',
     titleKey: 'widgets.wallpaper',
+    descKey: 'widgets.descs.wallpaper',
     categoryKey: 'siteEditor.widgetCats.tool',
     category: 'tool',
   },
   {
     kind: 'week-report',
-    name: '周报统计',
     icon: '📊',
-    desc: '上传周报 xlsx，按部门/变更类型统计并生成图表',
     titleKey: 'widgets.weekReport',
+    descKey: 'widgets.descs.weekReport',
     categoryKey: 'siteEditor.widgetCats.tool',
     category: 'tool',
   },
   {
     kind: 'encode-decode',
-    name: '编码解码',
     icon: '🔐',
-    desc: 'Base64 / URL / Hex / 哈希 / AES / RSA 等编码与加解密',
     titleKey: 'widgets.encodeDecode',
+    descKey: 'widgets.descs.encodeDecode',
     categoryKey: 'siteEditor.widgetCats.tool',
     category: 'tool',
   },
   {
     kind: 'qr-code',
-    name: '二维码',
     icon: '🏁',
-    desc: '生成二维码（可下载）／识别图片中的二维码',
     titleKey: 'widgets.qrCode',
+    descKey: 'widgets.descs.qrCode',
     categoryKey: 'siteEditor.widgetCats.tool',
     category: 'tool',
   },
   {
     kind: 'content-diff',
-    name: '内容对比',
     icon: '🔀',
-    desc: '两段文本/代码逐行对比，高亮新增、删除与修改',
     titleKey: 'widgets.contentDiff',
+    descKey: 'widgets.descs.contentDiff',
     categoryKey: 'siteEditor.widgetCats.tool',
     category: 'tool',
   },
   {
     kind: 'pdf-merge',
-    name: 'PDF工具',
     icon: '📄',
-    desc: '多份 PDF 合并、按页码范围拆分、添加文字水印，本地处理可预览',
     titleKey: 'widgets.pdfMerge',
+    descKey: 'widgets.descs.pdfMerge',
     categoryKey: 'siteEditor.widgetCats.tool',
     category: 'tool',
   },

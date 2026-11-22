@@ -10,9 +10,10 @@
  *   - 工具卡 (kind ∈ TOOL_KINDS):   emit('action') 由父组件打开弹窗
  */
 import { computed, ref, watch, onMounted } from 'vue'
-import { isToolKind } from '@/config/tools'
+import { isToolKind, TOOLS_BY_KIND } from '@/config/tools'
 import { loadEngineSvgCached, parseThesvgIcon } from '@/utils/thesvg'
 import { openExternal } from '@/utils/openExternal'
+import { $t } from '@/composables/useI18n'
 
 const props = defineProps({
   site: { type: Object, required: true },
@@ -41,6 +42,13 @@ const size = computed(() => props.site.size || '1x1')
  */
 const kind = computed(() => props.site.kind || 'web')
 const isTool = computed(() => isToolKind(kind.value))
+
+/** 展示名：工具卡实时走 titleKey 翻译（覆盖库里旧的语言快照），普通站点用存储名 */
+const displayName = computed(() => {
+  if (!isTool.value) return props.site.name
+  const tool = TOOLS_BY_KIND[kind.value]
+  return tool ? $t(tool.titleKey) : props.site.name
+})
 
 /**
  * 三类站点图标:
@@ -138,7 +146,7 @@ function onRemoveClick(e) {
       },
     ]"
     :draggable="!editMode"
-    v-tip="site.name"
+    v-tip="displayName"
     @click="onCardClick"
     @contextmenu="onContextMenu"
     @dragstart="emit('dragstart', $event)"
@@ -158,14 +166,14 @@ function onRemoveClick(e) {
       <img
         v-else-if="site.icon && iconIsUrl && !imgFailed"
         :src="site.icon"
-        :alt="site.name"
+        :alt="displayName"
         loading="lazy"
         @error="onImgError"
       />
       <span v-else-if="iconIsEmoji" class="site-letter site-emoji">{{ site.icon }}</span>
-      <span v-else class="site-letter">{{ site.name.slice(0, 1).toUpperCase() }}</span>
+      <span v-else class="site-letter">{{ displayName.slice(0, 1).toUpperCase() }}</span>
     </div>
-    <div class="site-name">{{ site.name }}</div>
+    <div class="site-name">{{ displayName }}</div>
   </div>
 </template>
 

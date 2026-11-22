@@ -332,11 +332,11 @@ async function handleAddTool(tool) {
   if (!preset || !TOOL_KINDS.includes(tool)) return
   const exists = sites.value.some((s) => s.kind === tool)
   if (exists) {
-    console.info(`[App] 当前面板已存在「${preset.name}」卡片,无需重复添加`)
+    console.info(`[App] 当前面板已存在「${$t(preset.titleKey)}」卡片,无需重复添加`)
     return
   }
   await add({
-    name: preset.name,
+    name: $t(preset.titleKey),
     url: toolActionUrl(tool),
     icon: preset.icon,
     size: '1x1',

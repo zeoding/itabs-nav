@@ -18,7 +18,8 @@
  *  - 明细表部门列按「申请人 × 部门」逐格计数（原版把该申请人全部条数
  *    记在首次出现的部门列，跨部门申请时其余部门恒为 0）；每行总数与
  *    合计行数值不变
- *  - UI 文案沿用同目录其他 widget 的字面量中文（暂不接入 i18n，同既定模式）
+ *  - UI 文案走 i18n；「申请人/ECR申请部门/变更类型」是上传 xlsx 的表头约定
+ *    （数据键），保持中文原样，仅在列头/合计行展示层经 colLabel/cellText 翻译
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
@@ -40,6 +41,7 @@ import { useMessage } from '@/composables/useMessage'
 import { useConfirm } from '@/composables/useConfirm'
 import { useFileDrop } from '@/composables/useFileDrop'
 import { useSettingsStore } from '@/stores/settings'
+import { $t } from '@/composables/useI18n'
 import { RiFileUploadLine, RiDeleteBinLine, RiFileExcel2Line } from '@remixicon/vue'
 
 echarts.use([
@@ -78,6 +80,30 @@ const typeList = computed(() =>
 
 const detailColumns = computed(() => ['申请人', ...deptList.value, '总数'])
 const totalColumns = computed(() => ['变更类型', ...deptList.value, '总数', '百分比'])
+
+/* ---------- 表头/单元格展示翻译 ----------
+ * 「申请人/ECR申请部门/变更类型」等是上传 xlsx 的表头约定（数据键），
+ * 内部一律用中文键存取；仅在渲染层经 colLabel/cellText 翻译为当前语言。
+ * 动态部门列（来自文件数据）原样展示。 */
+const FIXED_COL_KEYS = {
+  申请人: 'applicant',
+  ECR申请部门: 'dept',
+  变更类型: 'type',
+  总数: 'total',
+  百分比: 'percent',
+}
+
+/** 列头展示：固定列走 i18n，动态部门名原样 */
+function colLabel(col) {
+  const k = FIXED_COL_KEYS[col]
+  return k ? $t(`weekReport.cols.${k}`) : col
+}
+
+/** 单元格展示：合计行首列的「总数」行标识翻译为当前语言，其余原样 */
+function cellText(col, value) {
+  if ((col === '申请人' || col === '变更类型') && value === '总数') return $t('weekReport.total')
+  return value
+}
 
 const detailRows = computed(() => {
   const list = rows.value
@@ -151,7 +177,7 @@ function renderOverview() {
   if (!overviewChart) overviewChart = echarts.init(overviewEl.value)
   overviewChart.setOption(
     {
-      title: { text: '汇总图', left: 'left', textStyle: { color: chartText.value, fontSize: 14 } },
+      title: { text: $t('weekReport.sumChart'), left: 'left', textStyle: { color: chartText.value, fontSize: 14 } },
       tooltip: { trigger: 'item' },
       legend: { bottom: 'bottom', textStyle: { color: chartSubText.value } },
       series: [
@@ -185,7 +211,7 @@ function renderDetail() {
   )
   detailChart.setOption(
     {
-      title: { text: '明细图', left: 'left', textStyle: { color: chartText.value, fontSize: 14 } },
+      title: { text: $t('weekReport.detailChart'), left: 'left', textStyle: { color: chartText.value, fontSize: 14 } },
       tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
       legend: {},
       grid: { left: '0%', right: '2%', bottom: '8%', containLabel: true },
@@ -223,11 +249,11 @@ function handleFile(e) {
 function readFile(file) {
   if (!file) return
   if (!/\.xlsx$/i.test(file.name)) {
-    message.error('仅支持 .xlsx 文件')
+    message.error($t('weekReport.onlyXlsx'))
     return
   }
   const reader = new FileReader()
-  reader.onerror = () => message.error('文件读取失败')
+    reader.onerror = () => message.error($t('weekReport.readFail'))
   reader.onload = (ev) => {
     try {
       const workbook = XLSX.read(new Uint8Array(ev.target.result), { type: 'array' })
@@ -241,14 +267,14 @@ function readFile(file) {
       })
       const required = ['申请人', 'ECR申请部门', '变更类型']
       if (!parsed.length || !required.every((k) => k in parsed[0])) {
-        message.error('解析失败：第 2 个工作表需包含「申请人 / ECR申请部门 / 变更类型」列')
+        message.error($t('weekReport.parseFailCols'))
         return
       }
       rows.value = parsed
       savedAt.value = formatDate(new Date())
       persist()
     } catch {
-      message.error('解析失败：无法读取该 xlsx 文件')
+      message.error($t('weekReport.parseFail'))
     }
   }
   reader.readAsArrayBuffer(file)
@@ -268,16 +294,16 @@ async function persist() {
 /** 清空已生成的统计数据（表格 + 图表 + 持久化记录） */
 async function clearData() {
   const ok = await confirm({
-    title: '清空统计数据',
-    message: '将清除已生成的表格、图表及保存记录，确定清空？',
-    okText: '清空',
+    title: $t('weekReport.clearTitle'),
+    message: $t('weekReport.clearMsg'),
+    okText: $t('weekReport.clear'),
     danger: true,
   })
   if (!ok) return
   rows.value = []
   savedAt.value = null
   await persist()
-  message.success('已清空')
+  message.success($t('weekReport.cleared'))
 }
 
 /* ---------------- 导出 Excel ---------------- */
@@ -310,20 +336,20 @@ async function exportExcel() {
 
     /* 页签一：汇总（汇总表 + 明细表） */
     const sumAoA = [
-      ['周报统计汇总'],
-      [`生成时间：${savedAt.value || '—'}`],
+      [$t('weekReport.sumTitle')],
+      [`${$t('weekReport.genTimePrefix')}${savedAt.value || $t('weekReport.noTime')}`],
       [],
-      ['汇总表'],
-      totalColumns.value,
+      [$t('weekReport.sumTable')],
+      totalColumns.value.map((c) => colLabel(c)),
       ...totalRows.value.map((r) => totalColumns.value.map((c) => r[c])),
       [],
-      ['明细表'],
-      detailColumns.value,
+      [$t('weekReport.detailTable')],
+      detailColumns.value.map((c) => colLabel(c)),
       ...detailRows.value.map((r) => detailColumns.value.map((c) => r[c])),
     ]
     const wsSum = XLSX.utils.aoa_to_sheet(sumAoA)
     wsSum['!cols'] = aoaColWidths(sumAoA)
-    XLSX.utils.book_append_sheet(wb, wsSum, '汇总')
+    XLSX.utils.book_append_sheet(wb, wsSum, $t('weekReport.sumSheet'))
 
     /* 页签二：数据（导入文件的原始行） */
     const wsData = XLSX.utils.json_to_sheet(rows.value)
@@ -331,19 +357,19 @@ async function exportExcel() {
       Object.keys(rows.value[0]),
       ...rows.value.map((r) => Object.values(r)),
     ])
-    XLSX.utils.book_append_sheet(wb, wsData, '数据')
+    XLSX.utils.book_append_sheet(wb, wsData, $t('weekReport.dataSheet'))
 
     const buf = XLSX.write(wb, { bookType: 'xlsx', type: 'array' })
     downloadBlob(
       new Blob([buf], {
         type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       }),
-      `周报统计_${formatYMD(new Date())}.xlsx`
+      `${$t('weekReport.filePrefix')}_${formatYMD(new Date())}.xlsx`
     )
-    message.success('已导出 Excel（汇总表/明细表 + 数据）')
+    message.success($t('weekReport.exported'))
   } catch (e) {
     console.error('[weekReport] 导出失败', e)
-    message.error('导出失败：' + (e?.message || '未知错误'))
+    message.error($t('weekReport.exportFail', { msg: e?.message || $t('weekReport.unknownError') }))
   } finally {
     exporting.value = false
   }
@@ -388,7 +414,7 @@ onBeforeUnmount(() => {
     <transition name="wr-fade">
       <div v-if="isDragging" class="drop-overlay">
         <RiFileUploadLine size="40" aria-hidden="true" />
-        <p>松开以导入周报 xlsx</p>
+        <p>{{ $t('weekReport.dropToImport') }}</p>
       </div>
     </transition>
     <div class="toolbar">
@@ -401,7 +427,7 @@ onBeforeUnmount(() => {
       />
       <button class="wr-btn" type="button" @click="fileRef?.click()">
         <RiFileUploadLine size="16" aria-hidden="true" />
-        选择文件
+        {{ $t('weekReport.pickFile') }}
       </button>
       <button
         v-if="rows.length"
@@ -411,7 +437,7 @@ onBeforeUnmount(() => {
         @click="exportExcel"
       >
         <RiFileExcel2Line size="16" aria-hidden="true" />
-        {{ exporting ? '生成中…' : '导出 Excel' }}
+        {{ exporting ? $t('weekReport.exporting') : $t('weekReport.export') }}
       </button>
       <button
         v-if="rows.length"
@@ -420,25 +446,25 @@ onBeforeUnmount(() => {
         @click="clearData"
       >
         <RiDeleteBinLine size="16" aria-hidden="true" />
-        清空
+        {{ $t('weekReport.clear') }}
       </button>
-      <span v-show="savedAt" class="gen-tag">生成时间: {{ savedAt }}</span>
+      <span v-show="savedAt" class="gen-tag">{{ $t('weekReport.genAt', { t: savedAt }) }}</span>
     </div>
 
     <div class="panels">
       <div class="tables">
         <div v-if="!rows.length" class="empty-hint">
           <RiFileUploadLine size="34" aria-hidden="true" />
-          <p>选择或拖拽周报 xlsx 开始统计<br />（第 2 个工作表需含「申请人 / ECR申请部门 / 变更类型」列）</p>
+          <p>{{ $t('weekReport.emptyHint1') }}<br />{{ $t('weekReport.emptyHint2') }}</p>
         </div>
         <template v-else>
           <table class="wr-table">
             <thead>
               <tr>
-                <td :colspan="totalColumns.length" class="table-title">汇总表</td>
+                <td :colspan="totalColumns.length" class="table-title">{{ $t('weekReport.sumTable') }}</td>
               </tr>
               <tr>
-                <th v-for="c in totalColumns" :key="c">{{ c }}</th>
+                <th v-for="c in totalColumns" :key="c">{{ colLabel(c) }}</th>
               </tr>
             </thead>
             <tbody>
@@ -447,17 +473,17 @@ onBeforeUnmount(() => {
                 :key="i"
                 :class="{ sum: i === totalRows.length - 1 }"
               >
-                <td v-for="c in totalColumns" :key="c">{{ row[c] }}</td>
+                <td v-for="c in totalColumns" :key="c">{{ cellText(c, row[c]) }}</td>
               </tr>
             </tbody>
           </table>
           <table class="wr-table">
             <thead>
               <tr>
-                <td :colspan="detailColumns.length" class="table-title">明细表</td>
+                <td :colspan="detailColumns.length" class="table-title">{{ $t('weekReport.detailTable') }}</td>
               </tr>
               <tr>
-                <th v-for="c in detailColumns" :key="c">{{ c }}</th>
+                <th v-for="c in detailColumns" :key="c">{{ colLabel(c) }}</th>
               </tr>
             </thead>
             <tbody>
@@ -466,7 +492,7 @@ onBeforeUnmount(() => {
                 :key="i"
                 :class="{ sum: i === detailRows.length - 1 }"
               >
-                <td v-for="c in detailColumns" :key="c">{{ row[c] }}</td>
+                <td v-for="c in detailColumns" :key="c">{{ cellText(c, row[c]) }}</td>
               </tr>
             </tbody>
           </table>
